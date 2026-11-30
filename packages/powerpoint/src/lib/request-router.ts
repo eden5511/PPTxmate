@@ -100,7 +100,20 @@ const COMPACT_RESULT_MARKER =
 function textLength(value: unknown): number {
   if (typeof value === "string") return value.length;
   try {
-    return JSON.stringify(value).length;
+    // Image encodings are transport bytes, not text tokens. Reserve a bounded
+    // visual budget; never evict a screenshot merely because its base64 is long.
+    return JSON.stringify(value, (_key, item) =>
+      item &&
+      typeof item === "object" &&
+      item.type === "image" &&
+      typeof item.data === "string"
+        ? {
+            type: "image",
+            mimeType: item.mimeType,
+            visualBudget: "v".repeat(4096),
+          }
+        : item,
+    ).length;
   } catch {
     return 0;
   }
@@ -842,7 +855,15 @@ export function compactPowerPointContext<T extends CompactContextMessage>(
           );
           receipt.nextAction =
             "Result compacted, not execution failure. Read a smaller range; verify uncertain writes before retrying.";
-          newest.content = [{ type: "text", text: JSON.stringify(receipt) }];
+          const images = Array.isArray(newest.content)
+            ? (newest.content as JsonRecord[]).filter(
+                (block) => block.type === "image",
+              )
+            : [];
+          newest.content = [
+            { type: "text", text: JSON.stringify(receipt) },
+            ...images,
+          ];
         }
         finalChars = textLength(result);
       }

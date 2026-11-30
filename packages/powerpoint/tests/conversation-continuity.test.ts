@@ -110,3 +110,79 @@ describe("task continuity and delivery evidence", () => {
     expect(powerPointToolAllowlist("I can't see your result", info)).toBeNull();
   });
 });
+
+it("keeps image bytes available instead of counting base64 as text", () => {
+  const image = {
+    type: "image",
+    mimeType: "image/png",
+    data: "A".repeat(70000),
+  };
+  const messages: CompactContextMessage[] = [
+    { role: "user", content: "Inspect the uploaded screenshot" },
+    {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          id: "image-read",
+          name: "read",
+          arguments: { path: "screen.png" },
+        },
+      ],
+    },
+    {
+      role: "toolResult",
+      toolCallId: "image-read",
+      content: [{ type: "text", text: "Read image file: screen.png" }, image],
+    },
+  ];
+  const result = compactPowerPointConversation(messages, { maxChars: 6000 });
+  const reply = result.find((message) => message.role === "toolResult");
+  expect(
+    (reply?.content as Array<{ type: string }>).some(
+      (block) => block.type === "image",
+    ),
+  ).toBe(true);
+});
+
+it("retains the latest PPT screenshot when surrounding code also exceeds budget", () => {
+  const image = {
+    type: "image",
+    mimeType: "image/png",
+    data: "B".repeat(150000),
+  };
+  const result = compactPowerPointConversation(
+    [
+      { role: "user", content: "Inspect charts " + "details ".repeat(3000) },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "toolCall",
+            id: "shot",
+            name: "screenshot_slide",
+            arguments: { code: "x".repeat(10000) },
+          },
+        ],
+      },
+      {
+        role: "toolResult",
+        toolCallId: "shot",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ success: true, slideId: "slide-3" }),
+          },
+          image,
+        ],
+      },
+    ],
+    { maxChars: 6000 },
+  );
+  expect(
+    (
+      result.find((message) => message.role === "toolResult")
+        ?.content as Array<{ type: string }>
+    ).some((block) => block.type === "image"),
+  ).toBe(true);
+});
