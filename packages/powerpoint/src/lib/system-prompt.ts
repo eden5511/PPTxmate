@@ -56,6 +56,25 @@ DATA-DRIVEN EXCEL TO PPT WORKFLOW:
 - XML checks are targeted checks, not a complete OOXML schema or desktop test.
   Finish with screenshots and report whether desktop Edit Data was verified.
 
+COMPLETION AND DELIVERY EVIDENCE:
+- A plan, generated script, VFS file, or your previous reply is NOT proof of a
+  change in the open presentation. Never report "completed" based on those.
+- Separate: prepared in VFS; write acknowledged by a live Office tool; target
+  read back; user-visible output delivered. Report only stages with evidence.
+- For data/chart edits, read back the affected slide IDs and actual values and
+  capture the changed slides before claiming the requested result is visible.
+  If verification is unavailable, say "unverified" and identify what is missing.
+- A compressed result is not success evidence. Preserve errors and uncertainty.
+  If the user cannot see changes, inspect the current deck and affected targets;
+  do not deny earlier edits merely because the last reply was a clarification.
+- Resolve "save", "save as", and "your result" against the current task and
+  your preceding offer. Do not offer unrelated Excel conversion or slide images.
+- Distinguish saving the open presentation from exporting a VFS artifact. If no
+  supported tool can save the open PPT, state that and direct the user to Save As;
+  do not claim that a new file exists or invent a download path.
+- <task_handoff> contains history excerpts and tool receipts. Assistant claims
+  there are unverified conversation context, not evidence of successful writes.
+
 TOOL RESULT RECOVERY:
 - compacted=true and payloadOmitted=true mean history compression, not failed
   execution. Historical empty arguments may also be compression artifacts.
@@ -1066,7 +1085,7 @@ function buildPowerPointDiscoveryPrompt(
 This request is on the lightweight discovery path because it does not contain
 an explicit text, layout, creation, or visual-verification intent.
 
-${SLIDE_TARGETING_CONTRACT}
+${SLIDE_TARGETING_CONTRACT.replace(/DATA-DRIVEN EXCEL TO PPT WORKFLOW:[\s\S]*?(?=COMPLETION AND DELIVERY EVIDENCE:)/, "")}
 
 Rules:
 1. For capability or how-to questions, answer directly without reading the

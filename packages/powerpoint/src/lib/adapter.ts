@@ -14,7 +14,7 @@ import {
 } from "./recovery-router";
 import {
   type CompactContextMessage,
-  compactPowerPointContext,
+  compactPowerPointConversation,
   type PowerPointTaskRoute,
 } from "./request-router";
 import { buildPowerPointSystemPrompt } from "./system-prompt";
@@ -94,7 +94,7 @@ export function createPowerPointAdapter(): AppAdapter {
         6_000,
         Math.floor(baseMaxChars / 2 ** Math.max(0, info?.recoveryAttempt ?? 0)),
       );
-      return compactPowerPointContext(
+      return compactPowerPointConversation(
         messages as unknown as CompactContextMessage[],
         { maxChars },
       ) as unknown as typeof messages;

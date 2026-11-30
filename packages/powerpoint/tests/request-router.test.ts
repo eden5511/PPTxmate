@@ -283,7 +283,7 @@ describe("compactPowerPointContext", () => {
           message.role === "toolResult" && message.toolCallId === oldCallId,
       ),
     ).toBe(false);
-    expect(JSON.stringify(compacted)).not.toContain(oldCallId);
+    expect(JSON.stringify(compacted)).toContain(oldCallId);
     expect(JSON.stringify(compacted)).not.toContain(oldCode);
     expect(compacted.slice(-recentMessages.length)).toEqual(recentMessages);
   });
