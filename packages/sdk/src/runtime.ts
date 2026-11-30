@@ -1,3 +1,4 @@
+import { guardToolResult } from "./tool-result";
 import {
   Agent,
   type AgentEvent,
@@ -431,9 +432,16 @@ export class AgentRuntime {
   }
 
   private get tools(): AgentTool[] {
-    return typeof this.adapter.tools === "function"
-      ? this.adapter.tools(this.context)
-      : this.adapter.tools;
+    const tools =
+      typeof this.adapter.tools === "function"
+        ? this.adapter.tools(this.context)
+        : this.adapter.tools;
+    return tools.map((tool) =>
+      guardToolResult(
+        tool,
+        (args) => this.classifyTool(tool.name, args)?.effect === "read",
+      ),
+    );
   }
 
   constructor(adapter: RuntimeAdapter, context: AgentContext) {
@@ -1418,7 +1426,14 @@ export class AgentRuntime {
 
       const messageInfo = this.getMessagePreparationInfo(agent);
       const messageTools = this.adapter.toolsForMessage
-        ? this.adapter.toolsForMessage(content, this.context, messageInfo)
+        ? this.adapter
+            .toolsForMessage(content, this.context, messageInfo)
+            .map((tool) =>
+              guardToolResult(
+                tool,
+                (args) => this.classifyTool(tool.name, args)?.effect === "read",
+              ),
+            )
         : this.tools;
       agent.state.tools = messageTools;
 
@@ -1468,6 +1483,12 @@ export class AgentRuntime {
         if (messageSystemPrompt !== undefined) {
           agent.state.systemPrompt = messageSystemPrompt;
         }
+      }
+
+      const availableFiles = await this.context.listUploads();
+      if (finishCancelled()) return;
+      if (availableFiles.length > 0) {
+        promptContent = `<available_files>${JSON.stringify(availableFiles.map((name) => `/home/user/uploads/${name}`))}</available_files>\nReuse these existing files. Request re-upload only if a read confirms a file is unavailable.\n${promptContent}`;
       }
 
       if (attachments && attachments.length > 0) {
@@ -1641,18 +1662,19 @@ export class AgentRuntime {
     this.contextRecoveryAttempt = 0;
     this.resetRecoveryState();
     this.agent?.reset();
-    this.context.reset();
+    await this.uploadQueue;
+    if (generation !== this.sendGeneration || agent !== this.agent) return;
+    const files = await this.context.snapshotVfs();
     if (this.currentSessionId) {
-      Promise.all([
+      await Promise.all([
         saveSession(this.ns, this.currentSessionId, []),
-        saveVfsFiles(this.ns, this.currentSessionId, []),
-      ]).catch(console.error);
+        saveVfsFiles(this.ns, this.currentSessionId, files),
+      ]);
     }
     this.update({
       messages: [],
       error: null,
       sessionStats: INITIAL_STATS,
-      uploads: [],
     });
   }
 
@@ -1684,8 +1706,19 @@ export class AgentRuntime {
       this.contextRecoveryAttempt = 0;
       this.resetRecoveryState();
       this.agent?.reset();
-      this.context.reset();
+      await this.uploadQueue;
+      if (
+        generation !== this.sendGeneration ||
+        agent !== this.agent ||
+        this.isStreaming
+      )
+        return;
+      const files = await this.context.snapshotVfs();
+      if (this.currentSessionId) {
+        await saveVfsFiles(this.ns, this.currentSessionId, files);
+      }
       const session = await createSession(this.ns, this.documentId);
+      await saveVfsFiles(this.ns, session.id, files);
       this.currentSessionId = session.id;
       await this.refreshSessions();
       this.update({
@@ -1693,7 +1726,6 @@ export class AgentRuntime {
         currentSession: session,
         error: null,
         sessionStats: INITIAL_STATS,
-        uploads: [],
       });
     } catch (err) {
       console.error("[Runtime] Failed to create session:", err);

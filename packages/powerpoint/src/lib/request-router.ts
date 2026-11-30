@@ -57,7 +57,11 @@ export function routePowerPointRequest(
   const text = userMessage.trim();
   if (CREATE_RE.test(text)) return "create";
   // Data-driven work needs chart/XML tools even when phrased as "read Excel".
-  if (/(excel|xlsx|csv|电子表格|数据填充|填充数据|折线图|柱形图|柱状图|坐标轴)/i.test(text)) {
+  if (
+    /(excel|xlsx|csv|电子表格|数据填充|填充数据|折线图|柱形图|柱状图|坐标轴)/i.test(
+      text,
+    )
+  ) {
     return "layout";
   }
   if (VERIFY_RE.test(text)) return "verify";

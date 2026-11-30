@@ -336,7 +336,10 @@ describe("AgentRuntime", () => {
   it("uses a provider config selected while metadata is loading", async () => {
     const metadataStarted = deferred<void>();
     const metadata = deferred<{ metadata: object } | null>();
-    const routedTool = { name: "text_tool" } as any;
+    const routedTool = {
+      name: "text_tool",
+      execute: vi.fn(async () => ({ content: [], details: undefined })),
+    } as any;
     const runtime = createRuntime({
       toolsForMessage: () => [routedTool],
       buildSystemPromptForMessage: (message) => `route:${message}`,
@@ -388,7 +391,17 @@ describe("AgentRuntime", () => {
     expect(newPrompt).toHaveBeenCalledWith(
       expect.stringContaining('"route": "text"'),
     );
-    expect(newAgent.state.tools).toEqual([routedTool]);
+    expect(
+      newAgent.state.tools.map((tool: { name: string }) => tool.name),
+    ).toEqual([routedTool.name]);
+    const guardedResult = await newAgent.state.tools[0].execute(
+      "empty-call",
+      {},
+    );
+    expect(JSON.parse(guardedResult.content[0].text).code).toBe(
+      "TOOL_RESULT_MISSING",
+    );
+    expect(routedTool.execute).toHaveBeenCalledOnce();
     expect(newAgent.state.systemPrompt).toBe("route:translate the title");
     expect(runtime.getState().providerConfig?.apiKey).toBe("sk-new");
     runtime.dispose();
@@ -2053,5 +2066,53 @@ describe("AgentRuntime", () => {
     expect(state.uploads).toHaveLength(1);
     expect(state.uploads[0].size).toBe(20);
     runtime.dispose();
+  });
+});
+
+describe("file continuity", () => {
+  it("retains uploaded and derived files across clearing, new chat and reopening", async () => {
+    const adapter = createAdapter();
+    const runtime = new AgentRuntime(
+      adapter,
+      new AgentContext({ namespace: adapter.storageNamespace }),
+    );
+    await runtime.init();
+    await runtime.uploadFiles([
+      { name: "source.csv", size: 3, data: new TextEncoder().encode("a,b") },
+    ]);
+    await runtime.context.writeFile("/home/user/derived.json", "[1,2]");
+    await runtime.clearMessages();
+    expect(await runtime.context.readFile("source.csv")).toBe("a,b");
+    await runtime.newSession();
+    expect(runtime.getState().uploads.map((file) => file.name)).toContain(
+      "source.csv",
+    );
+    runtime.dispose();
+    const reopened = new AgentRuntime(
+      adapter,
+      new AgentContext({ namespace: adapter.storageNamespace }),
+    );
+    await reopened.init();
+    expect(await reopened.context.readFile("source.csv")).toBe("a,b");
+    expect(await reopened.context.readFile("/home/user/derived.json")).toBe(
+      "[1,2]",
+    );
+    reopened.applyConfig({
+      provider: "openai",
+      apiKey: "sk-test",
+      model: "gpt-4o-mini",
+      useProxy: false,
+      proxyUrl: "",
+      thinking: "none",
+      followMode: true,
+      expandToolCalls: false,
+    });
+    const agent = (reopened as any).agent;
+    agent.prompt = vi.fn(async () => {});
+    await reopened.sendMessage("continue");
+    expect(agent.prompt.mock.calls[0][0]).toContain(
+      "/home/user/uploads/source.csv",
+    );
+    reopened.dispose();
   });
 });

@@ -45,7 +45,19 @@ export function defineTool<T extends TObject>(
       );
     }
     const result = await execute(toolCallId, params, signal);
-    if (!result || !Array.isArray(result.content) || !result.content.length) {
+    if (
+      !result ||
+      !Array.isArray(result.content) ||
+      !result.content.some(
+        (block) =>
+          (block.type === "text" &&
+            typeof block.text === "string" &&
+            block.text.trim().length > 0) ||
+          (block.type === "image" &&
+            typeof block.data === "string" &&
+            block.data.length > 0),
+      )
+    ) {
       return toolError(
         "Tool returned no content. Inspect the target before retrying a write.",
         { code: "TOOL_RESULT_MISSING", mutationState: "uncertain" },

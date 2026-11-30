@@ -27,7 +27,8 @@ export function createEditSlideChartTool(ctx: AgentContext) {
       ...slideTargetParameterProperties,
       require_editable_data: Type.Optional(
         Type.Boolean({
-          description: "Require an embedded Excel workbook for every chart. Set true when the user needs Edit Data.",
+          description:
+            "Require an embedded Excel workbook for every chart. Set true when the user needs Edit Data.",
         }),
       ),
       code: Type.String({
@@ -55,7 +56,9 @@ export function createEditSlideChartTool(ctx: AgentContext) {
             let dirty = false;
             const result = await sandboxedEval(params.code, {
               ...args,
-              markDirty: () => { dirty = true; },
+              markDirty: () => {
+                dirty = true;
+              },
               escapeXml,
               loadZip: (data: Uint8Array) => JSZip.loadAsync(data),
               sharedAxisBounds,
@@ -68,7 +71,11 @@ export function createEditSlideChartTool(ctx: AgentContext) {
               XMLSerializer,
             });
             if (dirty) {
-              await validateChartEdits(args.zip, before, params.require_editable_data);
+              await validateChartEdits(
+                args.zip,
+                before,
+                params.require_editable_data,
+              );
               args.markDirty();
             }
             return result;

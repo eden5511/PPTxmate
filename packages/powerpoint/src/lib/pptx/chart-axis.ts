@@ -5,11 +5,18 @@ function extent(values: number[]): [number, number] {
   return [Math.min(...values), Math.max(...values)];
 }
 
-export function sharedAxisBounds(values: number[], step = 5, includeZero = true) {
-  if (!Number.isFinite(step) || step <= 0) throw new Error("Invalid axis step.");
+export function sharedAxisBounds(
+  values: number[],
+  step = 5,
+  includeZero = true,
+) {
+  if (!Number.isFinite(step) || step <= 0)
+    throw new Error("Invalid axis step.");
   const [low, high] = extent(values);
-  const min = Math.floor((Math.min(low, includeZero ? 0 : low) - 1) / step) * step;
-  const max = Math.ceil((Math.max(high, includeZero ? 0 : high) + 1) / step) * step;
+  const min =
+    Math.floor((Math.min(low, includeZero ? 0 : low) - 1) / step) * step;
+  const max =
+    Math.ceil((Math.max(high, includeZero ? 0 : high) + 1) / step) * step;
   return { min: min + 0, max: max + 0 };
 }
 
