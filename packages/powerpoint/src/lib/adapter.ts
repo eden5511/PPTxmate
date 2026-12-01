@@ -5,6 +5,7 @@ import type {
   SkillMeta,
 } from "@office-agents/core";
 import { getOrCreateDocumentId } from "@office-agents/core";
+import WriteSelfCheck from "./components/write-self-check.svelte";
 import SelectionIndicator from "./components/selection-indicator.svelte";
 import pptApiDts from "./docs/powerpoint-officejs-api.d.ts?raw";
 import { getSlideDirectoryVersion } from "./pptx/slide-directory";
@@ -64,6 +65,7 @@ export function createPowerPointAdapter(): AppAdapter {
     emptyStateMessage:
       "Start a conversation to create or edit your presentation",
     SelectionIndicator,
+    HeaderExtras: WriteSelfCheck,
     buildSystemPrompt: buildPowerPointSystemPrompt,
     buildSystemPromptForMessage: (
       userMessage: string,
