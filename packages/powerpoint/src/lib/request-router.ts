@@ -56,6 +56,14 @@ export function routePowerPointRequest(
 ): PowerPointTaskRoute {
   const text = userMessage.trim();
   if (CREATE_RE.test(text)) return "create";
+  // Data-driven work needs chart/XML tools even when phrased as "read Excel".
+  if (
+    /(excel|xlsx|csv|电子表格|数据填充|填充数据|折线图|柱形图|柱状图|坐标轴)/i.test(
+      text,
+    )
+  ) {
+    return "layout";
+  }
   if (VERIFY_RE.test(text)) return "verify";
   if (TRANSLATION_AUDIT_RE.test(text)) return "translationAudit";
   if (STRUCTURE_RE.test(text)) return "layout";
@@ -80,6 +88,7 @@ export interface CompactContextMessage {
   role: string;
   content?: unknown;
   toolCallId?: string;
+  isError?: boolean;
 }
 
 const METADATA_RE = /<ppt_context>\r?\n[\s\S]*?\r?\n<\/ppt_context>\r?\n\r?\n/;
@@ -91,7 +100,20 @@ const COMPACT_RESULT_MARKER =
 function textLength(value: unknown): number {
   if (typeof value === "string") return value.length;
   try {
-    return JSON.stringify(value).length;
+    // Image encodings are transport bytes, not text tokens. Reserve a bounded
+    // visual budget; never evict a screenshot merely because its base64 is long.
+    return JSON.stringify(value, (_key, item) =>
+      item &&
+      typeof item === "object" &&
+      item.type === "image" &&
+      typeof item.data === "string"
+        ? {
+            type: "image",
+            mimeType: item.mimeType,
+            visualBudget: "v".repeat(4096),
+          }
+        : item,
+    ).length;
   } catch {
     return 0;
   }
@@ -414,6 +436,7 @@ function firstEditScope(
 function buildToolProgressReceipt(
   toolCall: CompactToolCall,
   content: unknown,
+  isError = false,
 ): string {
   const parsed = parseToolResultContent(content);
   const payload = isJsonRecord(parsed?.result) ? parsed.result : undefined;
@@ -426,10 +449,22 @@ function buildToolProgressReceipt(
   const receipt: JsonRecord = {
     toolName: toolCall.name.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 80),
     toolCallId: toolCall.id,
+    compacted: true,
+    payloadOmitted: true,
   };
 
   const success = firstSafeField([parsed], "success");
   if (typeof success === "boolean") receipt.success = success;
+  if (isError) receipt.isError = true;
+  for (const field of ["error", "code", "mutationState", "mutationCompleted"]) {
+    const value = firstSafeField([parsed], field);
+    if (value !== undefined) receipt[field] = value;
+  }
+  // Shell and file reads are often plain text, not JSON. Never turn them into
+  // an unexplained toolName/toolCallId envelope.
+  if (!parsed && (toolCall.name === "read" || toolCall.name === "bash")) {
+    receipt.outputPreview = contentToText(content).slice(0, 256);
+  }
 
   const scope: JsonRecord = {};
   const explicitScopes = [parsed?.scope, payload?.scope].filter(isJsonRecord);
@@ -507,6 +542,30 @@ export function compactPowerPointContext<T extends CompactContextMessage>(
   const recentMessageCount = options.recentMessageCount ?? 18;
   const result = messages.map((message) => ({ ...message })) as T[];
 
+  const originalCalls = new Map<string, CompactToolCall>();
+  for (const message of messages) {
+    if (message.role !== "assistant" || !Array.isArray(message.content))
+      continue;
+    for (const block of message.content as JsonRecord[]) {
+      if (
+        block.type === "toolCall" &&
+        typeof block.id === "string" &&
+        typeof block.name === "string"
+      ) {
+        originalCalls.set(block.id, { id: block.id, name: block.name });
+      }
+    }
+  }
+  const receiptFor = (message: T) =>
+    buildToolProgressReceipt(
+      originalCalls.get(message.toolCallId ?? "") ?? {
+        id: message.toolCallId ?? "unknown",
+        name: "unknown",
+      },
+      message.content,
+      message.isError,
+    );
+
   // A document snapshot is per-turn state. Keep only the newest snapshot.
   let newestMetadataIndex = -1;
   for (let i = result.length - 1; i >= 0; i--) {
@@ -546,7 +605,7 @@ export function compactPowerPointContext<T extends CompactContextMessage>(
     );
     const originalText = textBlocks.map((block) => block.text).join("\n");
     if (originalText.length <= 2_000) continue;
-    const replacement = `${originalText.slice(0, 1_600)}\n\n${COMPACT_RESULT_MARKER}`;
+    const replacement = receiptFor(message);
     message.content = [{ type: "text", text: replacement }];
     estimatedChars -= Math.max(0, originalText.length - replacement.length);
   }
@@ -560,10 +619,11 @@ export function compactPowerPointContext<T extends CompactContextMessage>(
       const content = Array.isArray(message.content) ? message.content : [];
       const oldSize = textLength(content);
       if (oldSize <= 180) continue;
+      const receipt = receiptFor(message);
       message.content = [
-        { type: "text", text: COMPACT_RESULT_MARKER },
+        { type: "text", text: receipt },
       ] as unknown as T["content"];
-      estimatedChars -= oldSize - COMPACT_RESULT_MARKER.length;
+      estimatedChars -= oldSize - receipt.length;
     }
   }
 
@@ -600,13 +660,26 @@ export function compactPowerPointContext<T extends CompactContextMessage>(
       });
       if (kept.length === content.length) continue;
       const oldSize = textLength(message.content);
-      if (kept.length === 0) {
-        message.content = [
-          { type: "text", text: COMPACT_RESULT_MARKER },
-        ] as unknown;
-      } else {
-        message.content = kept as unknown;
-      }
+      const removedIds = new Set(
+        content
+          .filter((block) => block.type === "toolCall")
+          .map((block) => block.id),
+      );
+      const receipts = messages
+        .filter(
+          (entry) =>
+            entry.role === "toolResult" && removedIds.has(entry.toolCallId),
+        )
+        .map(receiptFor);
+      message.content = [
+        ...kept,
+        {
+          type: "text",
+          text: receipts.length
+            ? `Historical tool receipts (not read-back verification): ${receipts.join("\n")}`
+            : COMPACT_RESULT_MARKER,
+        },
+      ] as unknown;
       estimatedChars -= Math.max(0, oldSize - textLength(message.content));
     }
     if (omittedToolIds.size > 0) {
@@ -697,7 +770,11 @@ export function compactPowerPointContext<T extends CompactContextMessage>(
           message.content = [
             {
               type: "text",
-              text: buildToolProgressReceipt(toolCall, message.content),
+              text: buildToolProgressReceipt(
+                toolCall,
+                message.content,
+                message.isError,
+              ),
             },
           ] as unknown as T["content"];
         }
@@ -749,8 +826,47 @@ export function compactPowerPointContext<T extends CompactContextMessage>(
 
     let finalChars = textLength(result);
     if (finalChars > maxChars && newestPairedToolCallId) {
-      compactPair(newestPairedToolCallId);
+      // Shed the newest call's code first. Keep its just-returned data intact
+      // whenever possible so the model can consume it before compaction.
+      for (const message of result) {
+        if (message.role === "assistant" && Array.isArray(message.content)) {
+          message.content = (message.content as JsonRecord[]).map((block) =>
+            block.type === "toolCall" && block.id === newestPairedToolCallId
+              ? minimalToolCallBlock(block)
+              : block,
+          );
+        }
+      }
       finalChars = textLength(result);
+      if (finalChars > maxChars) {
+        const newest = result.find(
+          (message) =>
+            message.role === "toolResult" &&
+            message.toolCallId === newestPairedToolCallId,
+        );
+        const call = toolCalls.get(newestPairedToolCallId);
+        if (newest && call) {
+          const receipt = JSON.parse(
+            buildToolProgressReceipt(call, newest.content, newest.isError),
+          );
+          receipt.resultPreview = contentToText(newest.content).slice(
+            0,
+            Math.max(128, Math.min(4_000, Math.floor(maxChars / 4))),
+          );
+          receipt.nextAction =
+            "Result compacted, not execution failure. Read a smaller range; verify uncertain writes before retrying.";
+          const images = Array.isArray(newest.content)
+            ? (newest.content as JsonRecord[]).filter(
+                (block) => block.type === "image",
+              )
+            : [];
+          newest.content = [
+            { type: "text", text: JSON.stringify(receipt) },
+            ...images,
+          ];
+        }
+        finalChars = textLength(result);
+      }
     }
 
     while (finalChars > maxChars) {
@@ -872,5 +988,112 @@ export function compactPowerPointContext<T extends CompactContextMessage>(
     }
   }
 
+  return result;
+}
+
+/** Preserve conversational intent independently of large code/tool payloads. */
+export function compactPowerPointConversation<T extends CompactContextMessage>(
+  messages: T[],
+  options: { maxChars?: number; recentMessageCount?: number } = {},
+): T[] {
+  const maxChars = options.maxChars ?? 60_000;
+  const users = messages.filter(isUserTurnBoundary);
+  if (users.length < 2 || textLength(messages) <= maxChars) {
+    return compactPowerPointContext(messages, options);
+  }
+  const limit = Math.min(4_000, Math.floor(maxChars * 0.3));
+  const cleanText = (message: T) =>
+    contentToText(message.content)
+      .replace(METADATA_RE, "")
+      .replace(/<available_files>[\s\S]*?<\/available_files>/g, "");
+  const previousUser = users[users.length - 2];
+  const latestUserIndex = messages.lastIndexOf(users[users.length - 1]);
+  const priorAssistant = messages
+    .slice(0, latestUserIndex)
+    .reverse()
+    .find(
+      (message) =>
+        message.role === "assistant" && contentToText(message.content).trim(),
+    );
+  const calls = new Map<string, CompactToolCall>();
+  for (const message of messages) {
+    if (message.role !== "assistant" || !Array.isArray(message.content))
+      continue;
+    for (const block of message.content as JsonRecord[]) {
+      if (
+        block.type === "toolCall" &&
+        typeof block.id === "string" &&
+        typeof block.name === "string"
+      ) {
+        calls.set(block.id, { id: block.id, name: block.name });
+      }
+    }
+  }
+  const receipts = messages
+    .filter(
+      (message) =>
+        message.role === "toolResult" && calls.has(message.toolCallId ?? ""),
+    )
+    .slice(-8)
+    .map((message) =>
+      JSON.parse(
+        buildToolProgressReceipt(
+          calls.get(message.toolCallId!)!,
+          message.content,
+          message.isError,
+        ),
+      ),
+    );
+  const handoff = {
+    note: "History excerpts, not proof of completion. Resolve follow-ups against this task. Missing receipts do not prove no edit occurred; inspect the live PPT before claiming success or replaying writes.",
+    taskExcerpt: cleanText(users[0]).slice(0, 900),
+    previousRequest: cleanText(previousUser).slice(-600),
+    priorAssistantClaimUnverified: priorAssistant
+      ? cleanText(priorAssistant).slice(-900)
+      : "",
+    recentToolReceipts: receipts,
+  };
+  while (
+    JSON.stringify(handoff).length > limit &&
+    handoff.recentToolReceipts.length > 1
+  )
+    handoff.recentToolReceipts.shift();
+  while (
+    JSON.stringify(handoff).length > limit &&
+    (handoff.taskExcerpt.length > 160 ||
+      handoff.priorAssistantClaimUnverified.length > 160 ||
+      handoff.previousRequest.length > 160)
+  ) {
+    handoff.taskExcerpt = handoff.taskExcerpt.slice(
+      0,
+      Math.max(160, Math.floor(handoff.taskExcerpt.length * 0.7)),
+    );
+    handoff.previousRequest = handoff.previousRequest.slice(
+      -Math.max(160, Math.floor(handoff.previousRequest.length * 0.7)),
+    );
+    handoff.priorAssistantClaimUnverified =
+      handoff.priorAssistantClaimUnverified.slice(
+        -Math.max(
+          160,
+          Math.floor(handoff.priorAssistantClaimUnverified.length * 0.7),
+        ),
+      );
+  }
+  if (JSON.stringify(handoff).length > limit) handoff.recentToolReceipts = [];
+  const prefix = `<task_handoff>${JSON.stringify(handoff)}</task_handoff>\n`;
+  const result = compactPowerPointContext(messages, {
+    ...options,
+    maxChars: Math.max(500, maxChars - JSON.stringify(prefix).length - 128),
+  });
+  const latestUser = [...result].reverse().find(isUserTurnBoundary);
+  if (latestUser) {
+    latestUser.content =
+      typeof latestUser.content === "string"
+        ? prefix + latestUser.content
+        : [
+            { type: "text", text: prefix },
+            ...(Array.isArray(latestUser.content) ? latestUser.content : []),
+          ];
+  }
   return result;
 }

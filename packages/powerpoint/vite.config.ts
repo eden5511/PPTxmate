@@ -27,7 +27,7 @@ async function getHttpsOptions() {
   }
 }
 
-export default defineConfig(async ({ mode }) => {
+export default defineConfig(async ({ mode, command }) => {
   const dev = mode === "development";
   const urlDev = "https://localhost:3001/";
   const urlProd = "https://klaragraff.github.io/pptxmate/";
@@ -146,7 +146,7 @@ export default defineConfig(async ({ mode }) => {
     ],
 
     server: {
-      https: await getHttpsOptions(),
+      https: command === "serve" ? await getHttpsOptions() : undefined,
       port: 3001,
       cors: false,
       proxy: createCcSwitchProxy(),

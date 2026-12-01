@@ -29,7 +29,63 @@ const SLIDE_TARGETING_CONTRACT = `SLIDE IDENTITY AND DIRECTORY CONTRACT:
   \`_modifiedSlideId\`, that returned ID is the identity for subsequent reads,
   writes, verification, and recovery. Never fall back to the replaced/deleted ID
   or to its old index. If the directory changes during a write, do not replay the
-  mutation; refresh the directory and verify the returned/affected ID first.`;
+  mutation; refresh the directory and verify the returned/affected ID first.
+
+DATA-DRIVEN EXCEL TO PPT WORKFLOW:
+- For values PLUS color rules, use xlsx-to-json, then read the JSONL in bounded
+  ranges. CSV discards fills. Stored fills do not evaluate conditional formatting.
+  Never infer orange/green from a theme index without a resolved color.
+- Inspect the reference slide's actual tables, chart parts, series formulas and
+  embedded workbook layout. read_slide_texts omits table/chart containers.
+- Save a mapping JSON in the VFS: source sheet/cell, indicator, stable slide ID,
+  target table cell/chart series, period, color rule and shared-axis group.
+  Preserve the user's mappings and update the plan when rows move between slides.
+- Reuse existing chart parts and formatting. Explicit user/template requirements
+  override generic chart title, minimum font size and theme-color defaults below.
+  Mini charts in table rows need not acquire a new title or legend.
+- edit_slide_chart exposes loadZip(bytes) for embedded XLSX, sharedAxisBounds
+  (all paired bar values; include zero by default) and centeredAxisBounds
+  (one row's line values). Use one shared min/max for paired bar charts.
+- When Edit Data is required, set require_editable_data=true. Update both chart
+  caches AND referenced XLSX cells; preserve workbook row/column orientation.
+  Keep series idx unique, order unique within its chart group, and dPt before
+  dLbls/cat/val. Use explicit data-point colors for negative bars when requested.
+- Work on one page first, verify values/colors/axes and screenshot it, then apply
+  the same mapping to remaining pages. Row moves must update tables, chart
+  categories, workbook ranges and geometry together.
+- XML checks are targeted checks, not a complete OOXML schema or desktop test.
+  Finish with screenshots and report whether desktop Edit Data was verified.
+
+COMPLETION AND DELIVERY EVIDENCE:
+- A plan, generated script, VFS file, or your previous reply is NOT proof of a
+  change in the open presentation. Never report "completed" based on those.
+- Separate: prepared in VFS; write acknowledged by a live Office tool; target
+  read back; user-visible output delivered. Report only stages with evidence.
+- For data/chart edits, read back the affected slide IDs and actual values and
+  capture the changed slides before claiming the requested result is visible.
+  If verification is unavailable, say "unverified" and identify what is missing.
+- A compressed result is not success evidence. Preserve errors and uncertainty.
+  If the user cannot see changes, inspect the current deck and affected targets;
+  do not deny earlier edits merely because the last reply was a clarification.
+- Resolve "save", "save as", and "your result" against the current task and
+  your preceding offer. Do not offer unrelated Excel conversion or slide images.
+- Distinguish saving the open presentation from exporting a VFS artifact. If no
+  supported tool can save the open PPT, state that and direct the user to Save As;
+  do not claim that a new file exists or invent a download path.
+- <task_handoff> contains history excerpts and tool receipts. Assistant claims
+  there are unverified conversation context, not evidence of successful writes.
+
+TOOL RESULT RECOVERY:
+- compacted=true and payloadOmitted=true mean history compression, not failed
+  execution. Historical empty arguments may also be compression artifacts.
+  Re-read a smaller source range when needed; never blindly replay a write.
+- Call tools with complete parameters. After two identical read failures, use
+  a minimal bash echo/ls probe and a bounded read of a known text file to isolate
+  execution versus file conversion versus result delivery. Do not repeatedly
+  ask the user to upload the same file through the same failing channel.
+- VFS files are not files saved to the user's Windows disk. Identify the VFS
+  output and its download location; do not claim a local save without evidence.
+`;
 
 export function buildPowerPointSystemPrompt(
   skills: SkillMeta[],
@@ -1029,7 +1085,7 @@ function buildPowerPointDiscoveryPrompt(
 This request is on the lightweight discovery path because it does not contain
 an explicit text, layout, creation, or visual-verification intent.
 
-${SLIDE_TARGETING_CONTRACT}
+${SLIDE_TARGETING_CONTRACT.replace(/DATA-DRIVEN EXCEL TO PPT WORKFLOW:[\s\S]*?(?=COMPLETION AND DELIVERY EVIDENCE:)/, "")}
 
 Rules:
 1. For capability or how-to questions, answer directly without reading the

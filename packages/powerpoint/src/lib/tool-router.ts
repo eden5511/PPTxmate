@@ -44,13 +44,20 @@ const SPECIALIZED_TEXT_TOOL_NAMES = [
 const THEME_CONTEXT_RE =
   /(母版|主题|模板|版式|全局样式|master|theme|template|slide layout)/i;
 
+const DELIVERY_FOLLOWUP_RE =
+  /(?:\u53e6\u5b58\u4e3a|\u4fdd\u5b58|save(?:\s+as)?|\u6ca1\u663e\u793a|\u6ca1\u6709\u663e\u793a|\u770b\u4e0d\u89c1|not visible|can.t see)/i;
+
 export function previousPowerPointRoute(
   info?: MessagePreparationInfo,
 ): PowerPointTaskRoute {
   const messages = info?.priorUserMessages ?? [];
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
-    if (isPowerPointContinuationRequest(message)) continue;
+    if (
+      isPowerPointContinuationRequest(message) ||
+      DELIVERY_FOLLOWUP_RE.test(message)
+    )
+      continue;
     return routePowerPointRequest(message);
   }
   return "general";
@@ -60,7 +67,19 @@ export function routePowerPointMessage(
   userMessage: string,
   info?: MessagePreparationInfo,
 ): PowerPointTaskRoute {
-  return routePowerPointRequest(userMessage, previousPowerPointRoute(info));
+  const previous = previousPowerPointRoute(info);
+  if (
+    DELIVERY_FOLLOWUP_RE.test(userMessage) &&
+    userMessage.length <= 160 &&
+    previous !== "general"
+  ) {
+    return /(?:\u6ca1\u663e\u793a|\u6ca1\u6709\u663e\u793a|\u770b\u4e0d\u89c1|not visible|can.t see)/i.test(
+      userMessage,
+    )
+      ? "verify"
+      : previous;
+  }
+  return routePowerPointRequest(userMessage, previous);
 }
 
 /** Null means the full PowerPoint tool set is required for this route. */

@@ -27,7 +27,7 @@ function adapterDependencyStubs(): Plugin {
     ],
     [
       "./request-router",
-      "export const compactPowerPointContext = (messages) => messages; export const routePowerPointMessage = () => 'general';",
+      "export const compactPowerPointConversation = (messages) => messages; export const routePowerPointMessage = () => 'general';",
     ],
     [
       "./system-prompt",
@@ -47,7 +47,7 @@ function adapterDependencyStubs(): Plugin {
     enforce: "pre",
     resolveId(source) {
       if (modules.has(source)) return `${virtualPrefix}${source}`;
-      if (source.endsWith("selection-indicator.svelte")) {
+      if (source.endsWith("selection-indicator.svelte") || source.endsWith("write-self-check.svelte")) {
         return `${virtualPrefix}selection-indicator`;
       }
       if (source.endsWith("powerpoint-officejs-api.d.ts?raw")) {
